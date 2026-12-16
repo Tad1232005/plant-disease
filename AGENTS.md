@@ -13,7 +13,7 @@
 - Model artifacts: `app/ml_assets/models/` (bundle `<model>_f_v1/` + `ood_threshold.json`), verify qua `manifest.json` + sha256 (`model_artifact_service.py`).
 - OOD: default `JS=0.035`; `PredictService` đọc ngưỡng per-tier từ `ood_threshold.json` rồi chuẩn hoá `raw/ln(N)` → hiệu lực `~0.031` (standard) / `~0.032` (advanced). `.env` phải bằng default, nếu khác thì ngưỡng calibrate bị bỏ qua (`get_js_divergence_threshold` ưu tiên env override). Checks: confidence≥0.3, margin≥0.05, JS≤ngưỡng tier.
 - Bẫy: `app/routes/predict.py` + `app/schemas.py` là di tích (thật: `app/api/v1/`, package `app/schemas/`).
-- Tests: pytest cần PostgreSQL `127.0.0.1:55432` (cả unit test cũng dính fixture DB).
+- Tests: pytest cần PostgreSQL `127.0.0.1:55432`; dựng bằng `docker compose -f compose.postgres.yml up -d database` trong `backend/` (compose đọc `.env` cùng thư mục), conftest tự tạo/xoá DB `*_test`.
 - CI (`.github/workflows/ci.yml`, chạy trên PR vào `dev`/`main`): `backend-test` (pytest + Postgres service), `frontend-build`, `admin-build`. Add 3 checks này vào required checks của ruleset `dev` + `main`. ML không chạy CI.
 
 ## 3. ML (`ml/`)
@@ -39,6 +39,6 @@
 ## 7. Nợ kỹ thuật đang mở
 - OOD contract còn ngầm: ML lưu ngưỡng raw, BE tự chia `ln(N)` bù; `compute_ensemble_disagreement` chưa có param `normalize`; JSON thiếu `score_scale`/`version` (hướng sửa đã thống nhất: canonical normalized + version để fail loudly, chưa code).
 - `.env` từng `JS=0.3` làm ngơ ngưỡng calibrate — đã sửa về `0.035`.
-- pytest phụ thuộc Postgres ngoài, chưa có docker/testcontainers.
+- Test DB: `backend/compose.postgres.yml` đã có (Postgres 17-alpine, port lấy từ `.env`); máy dev thiếu Docker/Postgres đúng cổng thì pytest không chạy được, CI dùng service Postgres 16.
 - Theo plan 8 tuần: camera capture, dashboard farm, báo cáo/bảo vệ chưa làm.
-- Phân quyền chưa xong: admin chưa xem được farms, manager chưa xem được history của managed user (chi tiết trong `docs/project/roles.md`).
+- Phân quyền: admin xem được mọi farms (`?owner_id=`, có `owner_name` + `X-Total-Count`) và members (read-only), manager xem được history + detail/image/gradcam của managed user (`?user_id=`, scope `created_by`; xóa vẫn owner-only) — xong Oct 2026.

@@ -50,3 +50,6 @@ build/
 .cursorrules
 ml/FLOW.local.md
 .windsurfrules
+
+# ===== File tạm do tool sinh ra =====
+vite.config.js.timestamp-*.mjs
