@@ -1,7 +1,7 @@
 """Farm choices for the authenticated account, without granting Farm CRUD."""
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_user
 from app.db.session import get_db
@@ -20,7 +20,7 @@ def my_farms(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[Farm]:
-    query = db.query(Farm).filter(Farm.archived_at.is_(None))
+    query = db.query(Farm).options(joinedload(Farm.owner)).filter(Farm.archived_at.is_(None))
     if current_user.role == "manager":
         query = query.filter(Farm.owner_id == current_user.id)
     elif current_user.role == "user" and current_user.created_by is not None:

@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_scan_image(db: Session, current_user: User, scan_id: int) -> Path:
-    scan = _get_owned_scan(db, current_user, scan_id)
+    scan = _get_readable_scan(db, current_user, scan_id)
     path = resolve_stored_image(scan.image_path)
     if path is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh scan")
@@ -36,8 +36,8 @@ def get_scan_image(db: Session, current_user: User, scan_id: int) -> Path:
 
 
 def get_scan_gradcam(db: Session, current_user: User, scan_id: int) -> Path:
-    """Return an existing private Grad-CAM image for the scan owner."""
-    scan = _get_owned_scan(db, current_user, scan_id)
+    """Return an existing private Grad-CAM image for the owner or their manager."""
+    scan = _get_readable_scan(db, current_user, scan_id)
     if not scan.gradcam_path:
         raise HTTPException(status_code=404, detail="Scan chưa có Grad-CAM")
     path = resolve_stored_image(scan.gradcam_path)
@@ -68,13 +68,13 @@ def _scan_model_spec(scan: Scan) -> ActiveModelSpec:
 
 
 def create_scan_gradcam(db: Session, current_user: User, scan_id: int) -> str:
-    """Create a private Grad-CAM once for an accepted, owned Scan.
+    """Create a private Grad-CAM once for an accepted, readable Scan.
 
     The artifact is derived from the model version recorded on the Scan, never
     whichever version happens to be active today.  It remains an explanation,
     not a second diagnosis or a botanical leaf detector.
     """
-    scan = _get_owned_scan(db, current_user, scan_id)
+    scan = _get_readable_scan(db, current_user, scan_id)
     if scan.validation_status != "accepted" or not scan.predicted_label:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -148,26 +148,55 @@ def list_history(
     limit: int,
     offset: int,
     farm_id: int | None = None,
+    target_user_id: int | None = None,
 ) -> tuple[list[Scan], int]:
-    """Trả (items, total) để hỗ trợ pagination; chỉ scan của chính user."""
+    """Trả (items, total) để hỗ trợ pagination.
+
+    Mặc định chỉ scan của chính user. Manager được xem thêm scan của User do
+    chính mình tạo (`created_by`) qua `target_user_id`; còn lại 403.
+    """
+    target_id = target_user_id if target_user_id is not None else current_user.id
+    if target_id != current_user.id:
+        target = db.get(User, target_id)
+        if target is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy user")
+        if current_user.role != "manager" or target.created_by != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Chỉ được xem lịch sử của User do chính mình tạo",
+            )
     items = scan_crud.get_scans_by_user(
         db,
-        current_user.id,
+        target_id,
         limit=limit,
         offset=offset,
         farm_id=farm_id,
     )
-    total = scan_crud.count_scans_by_user(db, current_user.id, farm_id=farm_id)
+    total = scan_crud.count_scans_by_user(db, target_id, farm_id=farm_id)
     return items, total
 
 
-def _get_owned_scan(db: Session, current_user: User, scan_id: int) -> Scan:
+def _get_scan_or_404(db: Session, scan_id: int) -> Scan:
     scan = scan_crud.get_scan_by_id(db, scan_id)
     if scan is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Không tìm thấy scan",
         )
+    return scan
+
+
+def _is_manager_of_scan_owner(db: Session, current_user: User, scan: Scan) -> bool:
+    """Manager được xem dữ liệu của User do chính mình tạo (`created_by`)."""
+    if current_user.role != "manager":
+        return False
+    owner = db.get(User, scan.user_id)
+    return owner is not None and owner.created_by == current_user.id
+
+
+def _get_owned_scan(db: Session, current_user: User, scan_id: int) -> Scan:
+    """Chỉ chủ sở hữu; dùng cho thao tác ghi (xóa)."""
+    scan = _get_scan_or_404(db, scan_id)
     if scan.user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -176,13 +205,24 @@ def _get_owned_scan(db: Session, current_user: User, scan_id: int) -> Scan:
     return scan
 
 
+def _get_readable_scan(db: Session, current_user: User, scan_id: int) -> Scan:
+    """Chủ sở hữu, hoặc manager đọc scan của User do mình tạo (xem hộ)."""
+    scan = _get_scan_or_404(db, scan_id)
+    if scan.user_id == current_user.id or _is_manager_of_scan_owner(db, current_user, scan):
+        return scan
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Bạn không sở hữu scan này",
+    )
+
+
 def get_scan_detail(
     db: Session,
     current_user: User,
     scan_id: int,
 ) -> dict[str, Any]:
-    """Trả chi tiết scan sở hữu, kèm disease info nếu có."""
-    scan = _get_owned_scan(db, current_user, scan_id)
+    """Trả chi tiết scan được đọc, kèm disease info nếu có."""
+    scan = _get_readable_scan(db, current_user, scan_id)
     disease = None
     if scan.validation_status == "accepted" and scan.is_valid_leaf and scan.predicted_label is not None:
         disease = disease_crud.get_disease_info_by_label(

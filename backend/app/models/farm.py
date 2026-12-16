@@ -69,3 +69,11 @@ class Farm(Base):
         back_populates="farm",
         cascade="all, delete-orphan",
     )
+
+    @property
+    def owner_name(self) -> Optional[str]:
+        """Tên hiển thị của chủ farm cho response danh sách (admin)."""
+        owner = self.owner
+        if owner is None:  # pragma: no cover - FK owner_id là bắt buộc
+            return None
+        return owner.full_name or owner.username

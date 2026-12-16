@@ -304,3 +304,48 @@ def test_scan_detail_tolerates_corrupt_model_topk_json(
 
     assert response.status_code == 200
     assert response.json()["model_results"][0]["top_k"] == []
+
+
+def test_manager_can_view_managed_user_history_only(
+    client, db_session, manager_user, manager_headers, normal_user, user_headers,
+    user_factory,
+):
+    managed = user_factory("managed_scan", created_by=manager_user.id)
+    scan = create_scan(db_session, managed.id, "managed")
+    create_scan(db_session, normal_user.id, "other")
+    db_session.commit()
+
+    assert client.get("/api/v1/scans/history", headers=manager_headers).json() == []
+    seen = client.get("/api/v1/scans/history", headers=manager_headers,
+                      params={"user_id": managed.id}).json()
+    assert [item["id"] for item in seen] == [scan.id]
+    # User lạ (không do mình tạo), user không tồn tại, và user thường xem hộ đều bị chặn
+    assert client.get("/api/v1/scans/history", headers=manager_headers,
+                      params={"user_id": normal_user.id}).status_code == 403
+    assert client.get("/api/v1/scans/history", headers=manager_headers,
+                      params={"user_id": 999999}).status_code == 404
+    assert client.get("/api/v1/scans/history", headers=user_headers,
+                      params={"user_id": managed.id}).status_code == 403
+
+
+def test_manager_can_read_managed_user_scan_but_cannot_delete(
+    client, db_session, manager_user, manager_headers, user_headers,
+    other_manager_user, token_headers, user_factory,
+):
+    managed = user_factory("managed_detail", created_by=manager_user.id)
+    scan = create_scan(db_session, managed.id, "managed-detail")
+    db_session.commit()
+
+    detail = client.get(f"/api/v1/scans/{scan.id}", headers=manager_headers)
+    assert detail.status_code == 200
+    assert detail.json()["id"] == scan.id
+    # Ảnh test không có trên đĩa -> 404 nghĩa là đã qua kiểm tra quyền (không phải 403)
+    assert client.get(f"/api/v1/scans/{scan.id}/image", headers=manager_headers).status_code == 404
+
+    # Manager khác và user thường vẫn bị chặn
+    other_headers = token_headers(other_manager_user)
+    assert client.get(f"/api/v1/scans/{scan.id}", headers=other_headers).status_code == 403
+    assert client.get(f"/api/v1/scans/{scan.id}", headers=user_headers).status_code == 403
+    # Xem hộ là read-only: xóa vẫn chỉ dành cho chủ sở hữu
+    assert client.delete(f"/api/v1/scans/{scan.id}", headers=manager_headers).status_code == 403
+    assert client.delete(f"/api/v1/scans/{scan.id}", headers=other_headers).status_code == 403
