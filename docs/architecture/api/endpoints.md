@@ -24,17 +24,20 @@ Nguồn thật: `backend/app/api/v1/endpoints/`. Swagger: `http://127.0.0.1:8000
 
 | Method | Path | Ghi chú |
 |---|---|---|
-| GET | `/scans/history` | Lịch sử của chính user |
-| GET | `/scans/{id}` | Chi tiết (chủ sở hữu) |
-| DELETE | `/scans/{id}` | Xóa (204) |
-| GET | `/scans/{id}/image` | File ảnh gốc |
-| POST | `/scans/{id}/gradcam` | Sinh Grad-CAM giải thích |
-| GET | `/scans/{id}/gradcam` | Xem Grad-CAM |
+| GET | `/scans/history` | Lịch sử của chính user; manager thêm `?user_id=` để xem của User do mình tạo |
+| GET | `/scans/{id}` | Chi tiết (chủ sở hữu; manager xem được của User do mình tạo) |
+| DELETE | `/scans/{id}` | Xóa (204, chỉ chủ sở hữu) |
+| GET | `/scans/{id}/image` | File ảnh gốc (chủ sở hữu; manager xem hộ được) |
+| POST | `/scans/{id}/gradcam` | Sinh Grad-CAM giải thích (chủ sở hữu; manager xem hộ được) |
+| GET | `/scans/{id}/gradcam` | Xem Grad-CAM (chủ sở hữu; manager xem hộ được) |
 
 ## Farms & Members — `farms.py`, `farm_members.py` (prefix `/farms`)
 
 `GET/POST /farms`, `GET/PUT/DELETE /farms/{id}`, `POST/GET /farms/{id}/members`, `DELETE` member.
-`GET /me/farms` — farm của chính user.
+`GET /me/farms` — farm của chính user (manager: farm sở hữu; user: farm được phân công).
+Quyền đọc: manager (farm mình) + admin (tất cả, `GET /farms?owner_id=` để lọc); ghi vẫn manager-only.
+`FarmResponse` có `owner_name`; `GET /farms` trả `X-Total-Count`/`X-Limit`/`X-Offset`.
+Admin đọc được `GET /farms/{id}/members` (read-only); thêm/gỡ member vẫn manager-only.
 
 ## Disease Info — `disease_info.py` (prefix `/disease-info`)
 

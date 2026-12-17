@@ -28,7 +28,9 @@ def test_manager_full_crud_on_owned_farm(
 
     listed = client.get("/api/v1/farms", headers=manager_headers)
     assert listed.status_code == 200
+    assert listed.headers["x-total-count"] == "1"
     assert [item["id"] for item in listed.json()] == [farm["id"]]
+    assert listed.json()[0]["owner_name"] == manager_user.username
 
     detail = client.get(
         f"/api/v1/farms/{farm['id']}", headers=manager_headers
@@ -101,7 +103,7 @@ def test_manager_cannot_access_another_managers_farm(
     )
 
 
-def test_admin_cannot_use_manager_farm_endpoints(
+def test_admin_can_read_all_farms_but_cannot_write(
     client,
     manager_headers,
     admin_headers,
@@ -113,12 +115,6 @@ def test_admin_cannot_use_manager_farm_endpoints(
     assert client.post(
         "/api/v1/farms", json=FARM_PAYLOAD, headers=admin_headers
     ).status_code == 403
-    assert client.get(
-        "/api/v1/farms", headers=admin_headers
-    ).status_code == 403
-    assert client.get(
-        f"/api/v1/farms/{farm['id']}", headers=admin_headers
-    ).status_code == 403
     assert client.put(
         f"/api/v1/farms/{farm['id']}",
         json={"name": "Admin không được sửa"},
@@ -127,6 +123,12 @@ def test_admin_cannot_use_manager_farm_endpoints(
     assert client.delete(
         f"/api/v1/farms/{farm['id']}", headers=admin_headers
     ).status_code == 403
+
+    listed = client.get("/api/v1/farms", headers=admin_headers).json()
+    assert [item["id"] for item in listed] == [farm["id"]]
+    assert client.get(
+        f"/api/v1/farms/{farm['id']}", headers=admin_headers
+    ).status_code == 200
 
     owned_farms = client.get("/api/v1/farms", headers=manager_headers).json()
     assert len(owned_farms) == 1
@@ -155,3 +157,61 @@ def test_manager_can_clear_optional_farm_location(client, manager_headers):
 
     assert response.status_code == 200
     assert response.json()["location_text"] is None
+
+
+def test_admin_farm_owner_filter_and_manager_isolation(
+    client, db_session, manager_user, other_manager_user, manager_headers, admin_headers,
+):
+    from app.models import Farm as FarmModel
+    db_session.add(FarmModel(owner_id=manager_user.id, name="Farm A"))
+    db_session.add(FarmModel(owner_id=other_manager_user.id, name="Farm B"))
+    db_session.commit()
+
+    all_response = client.get("/api/v1/farms", headers=admin_headers)
+    all_farms = all_response.json()
+    assert all_response.headers["x-total-count"] == "2"
+    assert {item["owner_id"] for item in all_farms} == {manager_user.id, other_manager_user.id}
+    assert {item["owner_name"] for item in all_farms} == {
+        manager_user.username, other_manager_user.username,
+    }
+    filtered_response = client.get("/api/v1/farms", headers=admin_headers,
+                                   params={"owner_id": manager_user.id})
+    filtered = filtered_response.json()
+    assert filtered_response.headers["x-total-count"] == "1"
+    assert filtered and all(item["owner_id"] == manager_user.id for item in filtered)
+    other_id = next(item["id"] for item in all_farms if item["owner_id"] == other_manager_user.id)
+    assert client.get(f"/api/v1/farms/{other_id}", headers=admin_headers).status_code == 200
+    # Manager lọc sang owner khác và xem farm người khác đều 403
+    assert client.get("/api/v1/farms", headers=manager_headers,
+                      params={"owner_id": other_manager_user.id}).status_code == 403
+    assert client.get(f"/api/v1/farms/{other_id}", headers=manager_headers).status_code == 403
+
+
+def test_admin_can_read_farm_members_read_only(
+    client, db_session, manager_user, manager_headers, admin_headers,
+    other_manager_user, token_headers, user_factory,
+):
+    from app.models import Farm as FarmModel, FarmMember
+    farm = FarmModel(owner_id=manager_user.id, name="Farm Members")
+    db_session.add(farm)
+    db_session.flush()
+    managed = user_factory("member_user", created_by=manager_user.id)
+    db_session.add(FarmMember(farm_id=farm.id, user_id=managed.id, added_by=manager_user.id))
+    db_session.commit()
+
+    members = client.get(f"/api/v1/farms/{farm.id}/members", headers=admin_headers)
+    assert members.status_code == 200
+    body = members.json()
+    assert [item["user"]["username"] for item in body] == ["member_user"]
+    assert body[0]["user_id"] == managed.id
+
+    # Manager quản lý farm vẫn xem được; manager khác thì 403.
+    assert client.get(f"/api/v1/farms/{farm.id}/members", headers=manager_headers).status_code == 200
+    other_headers = token_headers(other_manager_user)
+    assert client.get(f"/api/v1/farms/{farm.id}/members", headers=other_headers).status_code == 403
+    assert client.get("/api/v1/farms/999999/members", headers=admin_headers).status_code == 404
+    # Admin chỉ đọc: thêm/gỡ thành viên vẫn manager-only.
+    assert client.post(f"/api/v1/farms/{farm.id}/members", json={"user_id": managed.id},
+                       headers=admin_headers).status_code == 403
+    assert client.delete(f"/api/v1/farms/{farm.id}/members/{managed.id}",
+                         headers=admin_headers).status_code == 403

@@ -90,8 +90,14 @@ def list_members(
     limit: int = 50,
     offset: int = 0,
 ) -> list[FarmMember]:
-    """Liệt kê thành viên nếu Manager sở hữu Farm."""
-    _get_owned_farm(db, manager, farm_id)
+    """Liệt kê thành viên nếu Manager sở hữu Farm (admin được xem mọi farm)."""
+    if manager.role != "admin":
+        _get_owned_farm(db, manager, farm_id)
+    elif farm_crud.get_farm_by_id(db, farm_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy farm",
+        )
     return member_crud.get_members_by_farm(db, farm_id, limit=limit, offset=offset)
 
 

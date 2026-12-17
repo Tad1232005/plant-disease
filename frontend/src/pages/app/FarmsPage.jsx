@@ -39,7 +39,7 @@ export default function FarmsPage({ adminMode = false }) {
 
   useEffect(() => {
     let active = true
-    farmsApi.list()
+    farmsApi.list({ limit: 100 })
       .then((data) => {
         if (!active || !Array.isArray(data)) return
         if (data.length > 0) {

@@ -225,12 +225,13 @@ export default function ManagedUsersPage() {
         const created = await managedUsersApi.create(payload)
         const userId = created.id ?? created.user_id
         let assignedFarm = null
+        let assignFailed = false
         if (values.farm_id && userId) {
           try {
             await farmMembersApi.add(Number(values.farm_id), Number(userId))
             assignedFarm = farm
-          } catch (assignError) {
-            console.warn('Lỗi gán thành viên vào Farm:', assignError)
+          } catch {
+            assignFailed = true
           }
         }
         setUsers((items) => [
@@ -256,8 +257,15 @@ export default function ManagedUsersPage() {
         }, ...items])
       }
       setFormOpen(false)
-      setMessageType('success')
-      setMessage(copy.success)
+      if (assignFailed) {
+        setMessageType('error')
+        setMessage(language === 'vi'
+          ? 'Đã tạo tài khoản nhưng gán vào Farm thất bại. Hãy gán lại ở danh sách bên dưới.'
+          : 'Account created but farm assignment failed. Please reassign from the list below.')
+      } else {
+        setMessageType('success')
+        setMessage(copy.success)
+      }
     } catch (error) {
       const errText = getApiError(error, copy.failure)
       setFormError(errText)
@@ -341,12 +349,13 @@ export default function ManagedUsersPage() {
     }
 
     try {
+      let removeFailed = false
       if (mode === 'api') {
         if (previousFarmId) {
           try {
             await farmMembersApi.remove(Number(previousFarmId), Number(assigningUser.id))
-          } catch (removeErr) {
-            console.warn('Lỗi gỡ khỏi farm cũ trước khi đổi:', removeErr)
+          } catch {
+            removeFailed = true
           }
         }
         await farmMembersApi.add(Number(selectedFarmId), Number(assigningUser.id))
@@ -366,8 +375,8 @@ export default function ManagedUsersPage() {
       setMessageType('success')
       setMessage(
         language === 'vi'
-          ? `Đã phân công @${assigningUser.username} vào trang trại “${targetFarm?.name}” thành công.`
-          : `Assigned @${assigningUser.username} to farm “${targetFarm?.name}” successfully.`
+          ? `Đã phân công @${assigningUser.username} vào trang trại “${targetFarm?.name}” thành công.${removeFailed ? ' (Lưu ý: gỡ khỏi farm cũ thất bại, kiểm tra lại danh sách thành viên.)' : ''}`
+          : `Assigned @${assigningUser.username} to farm “${targetFarm?.name}” successfully.${removeFailed ? ' (Note: removing from the old farm failed, please verify memberships.)' : ''}`
       )
       setAssigningUser(null)
       setSelectedFarmId('')

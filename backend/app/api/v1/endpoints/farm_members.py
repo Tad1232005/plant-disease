@@ -42,9 +42,9 @@ def list_farm_members(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
-    current_manager: User = Depends(require_role("manager")),
+    current_manager: User = Depends(require_role("manager", "admin")),
 ) -> list[FarmMember]:
-    """Liệt kê thành viên Farm sở hữu."""
+    """Liệt kê thành viên Farm sở hữu (admin xem được mọi farm, read-only)."""
     return farm_member_service.list_members(
         db,
         manager=current_manager,

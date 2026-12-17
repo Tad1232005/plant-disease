@@ -1,4 +1,4 @@
-"""API lịch sử Scan chỉ theo quyền sở hữu của user hiện tại."""
+"""API lịch sử và chi tiết Scan: chủ sở hữu, hoặc manager xem hộ User do mình tạo."""
 
 from typing import Any
 
@@ -59,17 +59,19 @@ def get_scan_history(
     limit: int = Query(default=50, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     farm_id: int | None = Query(default=None, ge=1, description="Lọc kết quả theo Farm ID"),
+    user_id: int | None = Query(default=None, ge=1, description="Manager xem hộ User do mình tạo"),
     response: Response = None,  # type: ignore[assignment]
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> list[Scan]:
-    """Lấy lịch sử scan của chính tài khoản; trả X-Total-Count cho pagination."""
+    """Lịch sử scan của chính tài khoản; Manager xem thêm được của User do mình tạo."""
     items, total = scan_service.list_history(
         db,
         current_user,
         limit=limit,
         offset=offset,
         farm_id=farm_id,
+        target_user_id=user_id,
     )
     if response is not None:
         response.headers["X-Total-Count"] = str(total)
@@ -84,7 +86,7 @@ def get_scan(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Lấy chi tiết scan nếu là chủ sở hữu."""
+    """Lấy chi tiết scan nếu là chủ sở hữu hoặc manager của managed user."""
     return scan_service.get_scan_detail(db, current_user, scan_id)
 
 
