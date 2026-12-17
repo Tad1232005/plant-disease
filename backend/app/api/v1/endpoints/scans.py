@@ -3,7 +3,6 @@
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response, status
-from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -16,30 +15,30 @@ from app.services import scan_service
 router = APIRouter(prefix="/scans", tags=["Scans"])
 
 
-@router.get("/{scan_id}/image", response_class=FileResponse)
+@router.get("/{scan_id}/image")
 def get_scan_image(
     scan_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> FileResponse:
-    path = scan_service.get_scan_image(db, current_user, scan_id)
-    return FileResponse(
-        path,
-        media_type="image/png" if path.suffix.lower() == ".png" else "image/jpeg",
+) -> Response:
+    content, media_type = scan_service.get_scan_image(db, current_user, scan_id)
+    return Response(
+        content=content,
+        media_type=media_type,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 
 
-@router.get("/{scan_id}/gradcam", response_class=FileResponse)
+@router.get("/{scan_id}/gradcam")
 def get_gradcam_image(
     scan_id: int,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> FileResponse:
-    path = scan_service.get_scan_gradcam(db, current_user, scan_id)
-    return FileResponse(
-        path,
-        media_type="image/png",
+) -> Response:
+    content, media_type = scan_service.get_scan_gradcam(db, current_user, scan_id)
+    return Response(
+        content=content,
+        media_type=media_type,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 

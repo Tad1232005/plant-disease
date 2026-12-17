@@ -270,10 +270,15 @@ class PredictService:
             return loaded
 
     def warmup(self, db: Session) -> dict[str, Any]:
-        """Tải trước (preload) các active model vào cache và chạy 1 forward pass giả lập.
+        """Tải trước (preload) các active model được cấu hình vào cache và chạy 1 forward pass giả lập.
 
-        Giúp triệt tiêu độ trễ 15-30s ở request scan đầu tiên sau khi khởi động app trên cloud.
+        Giúp triệt tiêu độ trễ ở request scan đầu tiên, đồng thời cho phép giới hạn
+        WARMUP_MODEL_TYPES / WARMUP_ENABLED trên môi trường RAM thấp (vd: Render Free 512MB).
         """
+        if not settings.WARMUP_ENABLED:
+            return {"warmed_count": 0, "models": [], "total_ms": 0.0, "skipped": True}
+
+        allowed_types = {m.strip() for m in settings.WARMUP_MODEL_TYPES if m.strip()}
         warmed = []
         started_all = time.perf_counter()
         try:
@@ -289,6 +294,9 @@ class PredictService:
             dummy_tensor = torch.zeros((1, 3, 224, 224), device=self.device)
             for row in active_models:
                 if not row.file_path or not row.classes_path:
+                    continue
+                if allowed_types and row.model_type not in allowed_types:
+                    logger.info("Bỏ qua warmup model %s (%s) theo WARMUP_MODEL_TYPES", row.model_type, row.version_name)
                     continue
                 spec = ActiveModelSpec(
                     id=row.id,
