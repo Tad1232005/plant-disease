@@ -1,5 +1,6 @@
-import { Activity, Database, Leaf, ScanLine, Server, ShieldCheck, Sprout, Users } from 'lucide-react'
+import { Activity, Database, ScanLine, Server, Sprout, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import StatCard from '../components/common/StatCard.jsx'
 import StatusBadge from '../components/common/StatusBadge.jsx'
 import { useLanguage } from '../contexts/LanguageContext.jsx'
@@ -109,55 +110,42 @@ export default function AdminDashboardPage() {
           </div>
         </section>
 
-        <section className="overflow-hidden rounded-3xl bg-leaf-900 p-6 text-white shadow-soft">
-          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-white/10 text-leaf-200"><ShieldCheck size={23} /></span>
-          <h2 className="mt-5 text-2xl font-black">{t('dashboard.banner_title')}</h2>
-          <p className="mt-3 text-sm leading-7 text-leaf-100/65">{t('dashboard.banner_desc')}</p>
-          <div className="mt-6 grid grid-cols-2 gap-3">
-            <div className="rounded-2xl bg-white/10 p-4">
-              <Leaf size={18} className="text-leaf-200" />
-              <p className="mt-3 text-2xl font-black">04</p>
-              <p className="mt-1 text-xs text-leaf-100/60">{t('dashboard.banner_diseases')}</p>
+        <section className="card p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-900 dark:text-slate-50">{t('dashboard.ood_title')}</h2>
+              <p className="mt-1 text-sm text-slate-400 dark:text-slate-500">{t('dashboard.ood_sub')}</p>
             </div>
-            <div className="rounded-2xl bg-white/10 p-4">
-              <Activity size={18} className="text-leaf-200" />
-              <p className="mt-3 text-2xl font-black">99.9%</p>
-              <p className="mt-1 text-xs text-leaf-100/60">{t('dashboard.banner_uptime')}</p>
-            </div>
+            {recentInvalid.length > 0 && <StatusBadge value="inactive">{t('dashboard.ood_count', { count: recentInvalid.length })}</StatusBadge>}
           </div>
+          {recentInvalid.length === 0 ? (
+            <p className="mt-5 rounded-2xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+              {t('dashboard.ood_empty')}
+            </p>
+          ) : (
+            <div className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+              {recentInvalid.slice(0, 5).map((scan) => (
+                <div key={scan.id} className="flex items-center justify-between gap-3 py-3.5">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-800 dark:text-slate-200">
+                      Ca quét #{scan.id} • {scan.rejection_reason || 'Out of distribution'}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs text-slate-400">
+                      Mô hình: {scan.model_version || 'Ensemble'} • OOD: {((scan.ood_score || 0) * 100).toFixed(1)}%
+                    </p>
+                  </div>
+                  <span className="shrink-0 rounded-lg bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                    {scan.validation_status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          <Link to="/system" className="btn-secondary mt-4 w-full">
+            {t('dashboard.ood_view_system')}
+          </Link>
         </section>
       </div>
-
-      {recentInvalid?.length > 0 && (
-        <section className="card mt-6 p-6">
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
-            <div>
-              <h2 className="text-lg font-black text-slate-800 dark:text-slate-100">
-                {t('dashboard.recent_invalid_title') || 'Ca quét ngoài miền dữ liệu gần đây (OOD / Rejected)'}
-              </h2>
-              <p className="text-xs text-slate-400">Các ca quét bị thuật toán ensemble từ chối hoặc phát hiện bất thường</p>
-            </div>
-            <StatusBadge value="inactive">{recentInvalid.length} ca cảnh báo</StatusBadge>
-          </div>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {recentInvalid.slice(0, 5).map((scan) => (
-              <div key={scan.id} className="flex items-center justify-between py-3.5">
-                <div>
-                  <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                    Ca quét #{scan.id} • {scan.rejection_reason || 'Out of distribution'}
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    Mô hình: {scan.model_version || 'Ensemble'} • Độ bất định (OOD): {((scan.ood_score || 0) * 100).toFixed(1)}%
-                  </p>
-                </div>
-                <span className="rounded-lg bg-amber-50 dark:bg-amber-950/40 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                  {scan.validation_status}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
     </div>
   )
 }

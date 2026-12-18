@@ -13,14 +13,14 @@ RUN pip install --no-cache-dir torch==2.13.0+cpu torchvision==0.28.0+cpu --index
 COPY . .
 
 RUN groupadd --gid 10001 plant && useradd --uid 10001 --gid plant --no-create-home plant \
-    && mkdir -p /app/storage/uploads /app/storage/gradcam \
-    && chown -R plant:plant /app/storage
+    && mkdir -p /app/storage/uploads /app/storage/gradcam /app/app/ml_assets/models \
+    && chown -R plant:plant /app/storage /app/app/ml_assets/models
 
 USER 10001:10001
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=8).close()"
+    CMD python -c "import os, urllib.request; port = os.environ.get('PORT', '8000'); urllib.request.urlopen(f'http://127.0.0.1:{port}/health/ready', timeout=8).close()"
 
-# No migrations/seeds on startup. Enable proxy headers only with explicit trusted proxies.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-proxy-headers", "--no-access-log"]
+# No migrations/seeds on startup. Ensure missing model weights if MODEL_DOWNLOAD_BASE_URL is set, then bind $PORT.
+CMD ["sh", "-c", "python scripts/ensure_models.py && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --proxy-headers --forwarded-allow-ips='*' --no-access-log"]

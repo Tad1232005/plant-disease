@@ -1,6 +1,6 @@
 """API endpoint quản lý Farm."""
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -30,21 +30,33 @@ def create_farm(
 def list_farms(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    owner_id: int | None = Query(None, ge=1, description="Admin lọc theo chủ farm"),
+    response: Response = None,  # type: ignore[assignment]
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("manager")),
+    current_user: User = Depends(require_role("manager", "admin")),
 ):
-    """Manager lấy danh sách farm do chính mình sở hữu."""
-    return farm_service.list_farms(db, current_user, limit=limit, offset=offset)
+    """Manager lấy farm do chính mình sở hữu; admin lấy tất cả (lọc owner_id nếu có).
+
+    Trả `X-Total-Count/X-Limit/X-Offset` để client phân trang.
+    """
+    items, total = farm_service.list_farms(
+        db, current_user, owner_id=owner_id, limit=limit, offset=offset
+    )
+    if response is not None:
+        response.headers["X-Total-Count"] = str(total)
+        response.headers["X-Limit"] = str(limit)
+        response.headers["X-Offset"] = str(offset)
+    return items
 
 
 @router.get("/{farm_id}", response_model=FarmResponse)
 def get_farm(
     farm_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role("manager")),
+    current_user: User = Depends(require_role("manager", "admin")),
 ):
-    """Manager lấy chi tiết farm do chính mình sở hữu."""
-    return farm_service.get_farm(db, current_user, farm_id)
+    """Manager lấy chi tiết farm mình sở hữu; admin xem được mọi farm (read-only)."""
+    return farm_service.get_farm(db, current_user, farm_id, allow_admin=True)
 
 
 @router.put("/{farm_id}", response_model=FarmResponse)

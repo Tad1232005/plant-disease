@@ -51,4 +51,5 @@ class FarmResponse(BaseModel):
     name: str
     location_text: Optional[str] = None
     owner_id: int
+    owner_name: Optional[str] = None
     created_at: datetime

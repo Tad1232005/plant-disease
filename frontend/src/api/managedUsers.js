@@ -1,7 +1,7 @@
 import { apiClient } from './client.js'
 
 export const managedUsersApi = {
-  list: async () => (await apiClient.get('/manager/users')).data,
+  list: async (params) => (await apiClient.get('/manager/users', { params })).data,
   create: async (payload) => (await apiClient.post('/manager/users', payload)).data,
   changeStatus: async (userId, payload) => (await apiClient.patch(`/manager/users/${userId}/status`, payload)).data,
   resetPassword: async (userId, newPassword) => (await apiClient.post(`/manager/users/${userId}/reset-password`, { new_password: newPassword })).data,

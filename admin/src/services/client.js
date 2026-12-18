@@ -7,7 +7,7 @@ export const API_ORIGIN = API_BASE_URL.replace(/\/api\/v1\/?$/, '')
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 20000,
+  timeout: 90000,
   withCredentials: true,
 })
 

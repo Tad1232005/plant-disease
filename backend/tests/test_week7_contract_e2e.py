@@ -24,7 +24,7 @@ def test_exported_contract_is_current():
     operations = sum(method in {"get", "post", "put", "patch", "delete"}
                      for path, methods in schema["paths"].items() if path.startswith("/api/v1/")
                      for method in methods)
-    assert operations == 51
+    assert operations == 52  # +1: GET /admin/audit-events (admin audit, append-only)
     cfg = Config(str(BASE_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(BASE_DIR / "alembic"))
     assert ScriptDirectory.from_config(cfg).get_heads() == [SCHEMA_REVISION]
@@ -120,7 +120,9 @@ def test_six_persona_journey(client, db_session, admin_user, mock_prediction, up
     assert scan.status_code == 200 and scan.json()["farm_id"] == farm_id
     scan_id = scan.json()["scan_id"]
     assert client.get(f"/api/v1/scans/{scan_id}/image", headers=managed_headers).status_code == 200
-    assert client.get(f"/api/v1/scans/{scan_id}", headers=manager_headers).status_code == 403
+    # Manager xem hộ được chi tiết/ảnh của User do mình tạo (read-only), admin vẫn dùng /admin/scans.
+    assert client.get(f"/api/v1/scans/{scan_id}", headers=manager_headers).status_code == 200
+    assert client.get(f"/api/v1/scans/{scan_id}/image", headers=manager_headers).status_code == 200
     assert client.get(f"/api/v1/scans/{scan_id}/image", headers=admin_headers).status_code == 403
     assert client.get(f"/api/v1/admin/scans/{scan_id}/image", headers=admin_headers).status_code == 200
     assert client.get(f"/api/v1/stats/farm/{farm_id}", headers=manager_headers).json()["total_scans"] == 1
