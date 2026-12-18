@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     MAX_IMAGE_PIXELS: int = Field(default=20_000_000, gt=0)
     INFERENCE_TIMEOUT_SECONDS: float = Field(default=30.0, gt=0, allow_inf_nan=False)
     UPLOAD_DIR: str = str(BASE_DIR / "storage" / "uploads")
+    STORAGE_BACKEND: Literal["local", "r2"] = "local"
+    R2_ENDPOINT_URL: str = ""
+    R2_BUCKET_NAME: str = ""
+    R2_ACCESS_KEY_ID: str = Field(default="", repr=False)
+    R2_SECRET_ACCESS_KEY: str = Field(default="", repr=False)
+    WARMUP_ENABLED: bool = True
+    WARMUP_MODEL_TYPES: List[str] = ["efficientnet_b0", "mobilenet_v2", "resnet50"]
+    MODEL_DOWNLOAD_BASE_URL: str = ""
     DB_POOL_SIZE: int = Field(default=5, gt=0)
     DB_MAX_OVERFLOW: int = Field(default=10, ge=0)
     DB_POOL_TIMEOUT_SECONDS: int = Field(default=30, gt=0)
@@ -106,6 +114,17 @@ class Settings(BaseSettings):
             refresh_path == self.REFRESH_COOKIE_PATH or refresh_path.startswith(cookie_path + "/")
         ):
             raise ValueError("REFRESH_COOKIE_PATH must cover the auth refresh endpoint")
+        if self.STORAGE_BACKEND == "r2":
+            if not all([
+                self.R2_ENDPOINT_URL.strip(),
+                self.R2_BUCKET_NAME.strip(),
+                self.R2_ACCESS_KEY_ID.strip(),
+                self.R2_SECRET_ACCESS_KEY.strip(),
+            ]):
+                raise ValueError(
+                    "STORAGE_BACKEND=r2 requires R2_ENDPOINT_URL, R2_BUCKET_NAME, "
+                    "R2_ACCESS_KEY_ID, and R2_SECRET_ACCESS_KEY"
+                )
         if self.APP_ENV == "production":
             weak_markers = ("change", "example", "demo", "password", "secret-key")
             if (len(self.SECRET_KEY.encode("utf-8")) < 32

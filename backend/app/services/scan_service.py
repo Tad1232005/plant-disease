@@ -1,22 +1,23 @@
 """Business logic cho Scan API theo quyền sở hữu."""
 
 from typing import Any
-from pathlib import Path
 import json
 import logging
-import os
-from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.crud import disease_info as disease_crud
 from app.crud import scan as scan_crud
 from app.models.model_version import ModelVersion
 from app.models.scan import Scan
 from app.models.user import User
-from app.services.image_storage_service import delete_stored_image, resolve_stored_image
+from app.services.image_storage_service import (
+    delete_stored_image,
+    read_stored_image,
+    save_gradcam_image,
+    stored_image_exists,
+)
 from app.services.predict_service import (
     ActiveModelSpec,
     InferenceCapacityError,
@@ -27,23 +28,23 @@ from app.services.predict_service import (
 logger = logging.getLogger(__name__)
 
 
-def get_scan_image(db: Session, current_user: User, scan_id: int) -> Path:
+def get_scan_image(db: Session, current_user: User, scan_id: int) -> tuple[bytes, str]:
     scan = _get_readable_scan(db, current_user, scan_id)
-    path = resolve_stored_image(scan.image_path)
-    if path is None:
+    loaded = read_stored_image(scan.image_path)
+    if loaded is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh scan")
-    return path
+    return loaded
 
 
-def get_scan_gradcam(db: Session, current_user: User, scan_id: int) -> Path:
+def get_scan_gradcam(db: Session, current_user: User, scan_id: int) -> tuple[bytes, str]:
     """Return an existing private Grad-CAM image for the owner or their manager."""
     scan = _get_readable_scan(db, current_user, scan_id)
     if not scan.gradcam_path:
         raise HTTPException(status_code=404, detail="Scan chưa có Grad-CAM")
-    path = resolve_stored_image(scan.gradcam_path)
-    if path is None:
+    loaded = read_stored_image(scan.gradcam_path)
+    if loaded is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh Grad-CAM")
-    return path
+    return loaded
 
 
 def _scan_model_spec(scan: Scan) -> ActiveModelSpec:
@@ -80,14 +81,15 @@ def create_scan_gradcam(db: Session, current_user: User, scan_id: int) -> str:
             status_code=status.HTTP_409_CONFLICT,
             detail="Chỉ Scan được chấp nhận mới có thể tạo Grad-CAM.",
         )
-    if scan.gradcam_path and resolve_stored_image(scan.gradcam_path) is not None:
+    if scan.gradcam_path and stored_image_exists(scan.gradcam_path):
         return scan.gradcam_path
-    image_path = resolve_stored_image(scan.image_path)
-    if image_path is None:
+    loaded = read_stored_image(scan.image_path)
+    if loaded is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy ảnh scan")
+    image_bytes, _ = loaded
     try:
         content = predict_service.generate_gradcam(
-            image_path.read_bytes(),
+            image_bytes,
             _scan_model_spec(scan),
             scan.predicted_label,
         )
@@ -100,28 +102,22 @@ def create_scan_gradcam(db: Session, current_user: User, scan_id: int) -> str:
         logger.exception("Không thể đọc/tạo Grad-CAM cho scan_id=%s", scan.id)
         raise HTTPException(status_code=503, detail="Không thể tạo ảnh Grad-CAM.") from exc
 
-    upload_dir = Path(settings.UPLOAD_DIR).resolve()
-    gradcam_dir = upload_dir / "gradcam"
-    gradcam_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"{uuid4().hex}.png"
-    target = gradcam_dir / filename
-    temporary = target.with_suffix(".png.tmp")
+    new_path = save_gradcam_image(content)
+    old_path = scan.gradcam_path
     try:
-        temporary.write_bytes(content)
-        os.replace(temporary, target)
-        old_path = scan.gradcam_path
-        scan.gradcam_path = f"storage/uploads/gradcam/{filename}"
+        scan.gradcam_path = new_path
         db.commit()
     except Exception:
         db.rollback()
-        target.unlink(missing_ok=True)
+        try:
+            delete_stored_image(new_path)
+        except Exception:
+            logger.exception("Không thể dọn Grad-CAM tạm cho scan_id=%s", scan.id)
         raise
-    finally:
-        temporary.unlink(missing_ok=True)
     if old_path and old_path != scan.gradcam_path:
         try:
             delete_stored_image(old_path)
-        except OSError:
+        except Exception:
             logger.exception("Không thể dọn Grad-CAM cũ cho scan_id=%s", scan.id)
     return scan.gradcam_path
 
